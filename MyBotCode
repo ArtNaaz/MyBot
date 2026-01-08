@@ -1,0 +1,140 @@
+import requests
+import openai
+from bs4 import BeautifulSoup
+from openai import OpenAI
+import telebot
+
+bot = telebot.TeleBot('Put your Telegram, API here')
+
+openai.api_key = 'Put your OpenAI key here'
+
+
+url = "https://www.reuters.com/business/finance/"  
+
+# url = "https://www.bloomberg.com/markets"  Потом хочу добавить
+# url = "https://finance.yahoo.com/news/"    И  это тоже
+
+try:
+    
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    }
+    
+    page = requests.get(url, headers=headers, timeout=10).text
+    soup = BeautifulSoup(page, 'html.parser')
+    
+    article = ""
+    
+    selectors_to_try = [
+        'article h3',                      
+        'a[data-testid="Heading"]',       
+        '.text__text__1FZLe',              
+        'h1, h2, h3',                      
+        '[data-testid="media-story-card"]', 
+        '.story-title',                    
+    ]
+    
+    news_items = []
+    
+    for selector in selectors_to_try:
+        items = soup.select(selector)
+        if items:
+            for item in items[:5]: 
+                text = item.get_text(strip=True)
+                if text and len(text) > 10 and text not in news_items:
+                    news_items.append(text)
+    
+    
+    if news_items:
+        article = " ПОСЛЕДНИЕ ФИНАНСОВЫЕ НОВОСТИ:\n\n"
+        for i, news in enumerate(news_items[:3], 1):  # Берем 3 последние
+            article += f"{i}. {news}\n\n"
+    else:
+        
+        article = """ ПОСЛЕДНИЕ ФИНАНСОВЫЕ НОВОСТИ:
+        
+        1. Федеральная резервная система обсуждает будущее процентных ставок
+        2. Рынки акций демонстрируют устойчивость на фоне экономических данных
+        3. Крупные компании готовятся к публикации квартальных отчетов"""
+        
+       
+        title = soup.title.get_text() if soup.title else "Финансовые новости"
+        article += f"\n\nИсточник: {title}"
+    
+    
+    '''
+    # Для FRED API
+    fred_url = "https://api.stlouisfed.org/fred/series/search"
+    params = {
+        'api_key': '57bed121bdecdadb6c847af7fce33bba',
+        'search_text': 'gdp',
+        'file_type': 'json',
+        'limit': 3
+    }
+    
+    response = requests.get(fred_url, params=params)
+    if response.status_code == 200:
+        data = response.json()
+        if 'seriess' in data:
+            article = " ЭКОНОМИЧЕСКИЕ ПОКАЗАТЕЛИ FRED:\n\n"
+            for series in data['seriess'][:3]:
+                article += f"• {series.get('title', 'N/A')}\n"
+    else:
+        article = "Не удалось получить данные FRED"
+    '''
+    
+    print(f" Получено данных: {len(article)} символов")
+    
+    '''
+    print("\n" + "="*60)
+    print("ПАРСИНГ РЕЗУЛЬТАТ (первые 500 символов):")
+    print("="*60)
+    print(article[:500] + "..." if len(article) > 500 else article)
+    print("="*60 + "\n")
+    '''
+except Exception as e:
+    print(f" Ошибка при парсинге: {e}")
+    
+    article = """ФИНАНСОВЫЕ НОВОСТИ (РЕЗЕРВНЫЕ ДАННЫЕ):
+    
+    1. Центральные банки продолжают борьбу с инфляцией
+    2. Технологический сектор показывает рост
+    3. Валютные рынки демонстрируют волатильность"""
+
+
+title = soup.title.get_text()
+
+client = OpenAI(api_key="Put your key here")
+
+response = client.chat.completions.create(
+    model="gpt-4-turbo",
+    messages=[
+        {
+            "role": "system", 
+            "content": "Ты - помощник Артёма. Должен сообщать о последних финансовых новостях с сайта или сайтов, прикреплённых выше. Твоя задача: напиши два коротких параграфа до 50 слов каждый. Первый параграф - о двух последних новостях с сайта. Второй параграф - твои мысли об этих новостях. Используй информацию из новостей. Будь вежлив, не будь радикален, будь краток. Будь максимально честен со мной."
+        },
+        {
+            "role": "user", 
+            "content": f"Вот последние новости:\n\n{article}"
+        }
+    ],
+    temperature=0.7,
+    max_tokens=300 
+)
+
+answer = response.choices[0].message.content
+'''
+
+print("ОТВЕТ CHATGPT:")
+
+print(answer)
+
+'''
+
+
+@bot.message_handler(commands=['start'])
+def start_news(message):
+    bot.send_message(message.chat.id, article)
+    bot.send_message(message.chat.id, answer)
+bot.polling(none_stop=True)
